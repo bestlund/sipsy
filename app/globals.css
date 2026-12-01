@@ -1,0 +1,90 @@
+/* Deliberately plain. Visual design comes later. */
+:root {
+  --bg: #14111c;
+  --panel: #1f1a2b;
+  --panel-2: #2a2339;
+  --text: #f4f1fa;
+  --muted: #a49cb6;
+  --accent: #ffb800;
+  --accent-text: #1a1300;
+  --good: #3ddc84;
+  --bad: #ff5d73;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+  min-height: 100dvh;
+}
+
+main { max-width: 520px; margin: 0 auto; padding: 16px 16px 120px; }
+h1 { font-size: 32px; margin: 8px 0 4px; }
+h2 { font-size: 22px; margin: 0 0 12px; }
+p { margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.center { text-align: center; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.spacer { height: 16px; }
+
+.card { background: var(--panel); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+
+button, .btn {
+  appearance: none; border: 0; border-radius: 12px; padding: 14px 16px;
+  font: inherit; font-weight: 600; color: var(--text); background: var(--panel-2);
+  cursor: pointer; width: 100%; text-align: center; text-decoration: none; display: block;
+}
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-text); }
+button.ghost { background: transparent; border: 1px solid var(--panel-2); }
+button.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
+button.selected { outline: 3px solid var(--accent); }
+button.small { padding: 8px 10px; font-size: 14px; width: auto; }
+
+input {
+  width: 100%; font: inherit; font-size: 20px; padding: 14px; border-radius: 12px;
+  border: 2px solid var(--panel-2); background: var(--bg); color: var(--text); outline: none;
+}
+input:focus { border-color: var(--accent); }
+input.code { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-weight: 700; }
+
+.code-big { font-size: 56px; font-weight: 800; letter-spacing: 0.15em; text-align: center; margin: 4px 0; }
+.qr { display: block; margin: 8px auto; width: 180px; height: 180px; border-radius: 8px; background: #fff; }
+.prompt { font-size: 24px; font-weight: 700; margin: 8px 0 16px; }
+.timer { font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 6px; }
+.bar { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+.bar > div { height: 100%; background: var(--accent); transition: width 0.4s linear; }
+
+.list { list-style: none; padding: 0; margin: 0; }
+.list li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--panel-2); gap: 8px; }
+.list li:last-child { border-bottom: 0; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--muted); }
+.dot.on { background: var(--good); }
+.me { color: var(--accent); }
+.pill { font-size: 13px; padding: 2px 8px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
+.pill.bad { background: var(--bad); color: #fff; }
+
+.banner { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
+.banner.warn { background: #4a3500; }
+
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel);
+  border-top: 1px solid var(--panel-2); padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+}
+.tabbar-inner { max-width: 520px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+.tabbar .sips { flex: 1; }
+.tabbar .sips strong { font-size: 22px; }
+.tabbar button { width: auto; }
+
+.overlay {
+  position: fixed; inset: 0; background: rgba(10, 8, 15, 0.85); display: flex;
+  align-items: flex-end; justify-content: center; z-index: 10;
+}
+.sheet { background: var(--panel); width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); max-height: 85dvh; overflow: auto; }
