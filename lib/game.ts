@@ -8,6 +8,8 @@ export type { RoundType, Spice } from './questions.ts';
 
 export type Phase = 'lobby' | 'question' | 'reveal' | 'event' | 'paused' | 'ended';
 export type Pace = 'blitz' | 'fast' | 'chill';
+/** Steps of the multi-step rounds. The last step of each collects `answers`. */
+export type Stage = 'roles' | 'talk' | 'vote' | 'secret' | 'guess' | 'write';
 
 export interface Player {
   id: string;
@@ -50,6 +52,17 @@ export interface Round {
   result?: RoundResult;
   /** When the reveal moves on by itself (auto next). */
   nextAt?: number;
+  /** Multi-step rounds (Imposter, Room stats, Who said it): the current step. */
+  stage?: Stage;
+  /** Earlier steps' input: Room stats numbers, Who said it texts, Imposter "ready" taps. */
+  secrets?: Record<string, number | string>;
+  /** Imposter: who the imposters are (0 to everyone) and the word everyone else got. */
+  imposters?: string[];
+  word?: string;
+  /** Who said it: whose answer the room is guessing. */
+  author?: string;
+  /** Estimate / Room stats: who doubled down. */
+  bets?: Record<string, boolean>;
 }
 
 /** The Debt Collector: the biggest debtor has to drink half their tab while everyone watches. */
@@ -96,7 +109,7 @@ export interface GameState {
 
 export type Action =
   | { t: 'join'; name: string }
-  | { t: 'answer'; value: number | string; at?: number }
+  | { t: 'answer'; value: number | string; at?: number; bet?: boolean }
   | { t: 'drink'; amount: number }
   | { t: 'give'; to: string }
   | { t: 'pay' }
@@ -115,13 +128,35 @@ const HOST_ONLY = new Set(['start', 'next', 'close', 'pause', 'resume', 'end', '
 
 export const MAX_PLAYERS = 20;
 export const MAX_NAME = 16;
-export const ALL_TYPES: RoundType[] = ['estimate', 'mostLikely', 'hotTake'];
+export const ALL_TYPES: RoundType[] = ['estimate', 'mostLikely', 'hotTake', 'roomStats', 'whoSaid', 'imposter'];
+/** Rounds that need at least 3 players to make sense. */
+const GROUP_TYPES: RoundType[] = ['roomStats', 'whoSaid', 'imposter'];
 
 export const TYPE_LABEL: Record<RoundType, string> = {
   estimate: 'Estimate',
   mostLikely: 'Most likely to',
   hotTake: 'Hot take',
+  roomStats: 'Room stats',
+  whoSaid: 'Who said it',
+  imposter: 'Imposter',
 };
+
+const FIRST_STAGE: Partial<Record<RoundType, Stage>> = { imposter: 'roles', roomStats: 'secret', whoSaid: 'write' };
+const FINAL_STAGE: Partial<Record<RoundType, Stage>> = { imposter: 'vote', roomStats: 'guess', whoSaid: 'guess' };
+const NEXT_STAGE: Partial<Record<Stage, Stage>> = { roles: 'talk', talk: 'vote', secret: 'guess', write: 'guess' };
+
+/** True while a multi-step round is on a step before the one that collects answers. */
+export function isEarlyStage(r: Round | null | undefined): boolean {
+  return !!r?.stage && r.stage !== FINAL_STAGE[r.type];
+}
+
+const STAGE_SECONDS: Record<Pace, { roles: number; talk: number; vote: number; write: number }> = {
+  blitz: { roles: 15, talk: 45, vote: 10, write: 25 },
+  fast: { roles: 20, talk: 60, vote: 15, write: 35 },
+  chill: { roles: 30, talk: 90, vote: 25, write: 50 },
+};
+
+export const MAX_TEXT = 80;
 
 /** Seconds to answer: tap rounds vs. rounds where you type a number, and how long the reveal stays up. */
 export const PACE: Record<Pace, { tap: number; type: number; reveal: number; label: string }> = {
@@ -139,6 +174,13 @@ export const SIPS = {
   hotTakeSplit: 1,
   noAnswer: 1,
   slowpoke: 1,
+  imposterWrong: 2,
+  imposterCaught: 2,
+  imposterEscaped: 1,
+  imposterAll: 2,
+  whoSaidWrong: 1,
+  whoSaidGive: 3,
+  whoSaidPredictable: 2,
 };
 
 export const INTEREST = { graceMs: 180_000, everyMs: 120_000, cap: 25 };
@@ -146,8 +188,11 @@ export const DEBT = { min: 8, ms: 20_000, lateFee: 2, cooldownRounds: 3, showMs:
 const GIVE_EXTRA_MS = 4000;
 const AFTER_GIVE_MS = 2500;
 
+/** Imposter is off by default: one round is 2–3 minutes of talking, so it plays best on its own. */
+const DEFAULT_TYPES: RoundType[] = ['estimate', 'mostLikely', 'hotTake', 'roomStats', 'whoSaid'];
+
 export const DEFAULT_SETTINGS: Settings = {
-  types: [...ALL_TYPES],
+  types: [...DEFAULT_TYPES],
   pace: 'fast',
   spice: 2,
   autoNext: true,
@@ -186,7 +231,7 @@ export function createGame(code: string, hostId: string, hostName: string, now: 
     event: null,
     roundNo: 0,
     used: [],
-    settings: { ...DEFAULT_SETTINGS, types: [...ALL_TYPES] },
+    settings: { ...DEFAULT_SETTINGS, types: [...DEFAULT_TYPES] },
     seq: 1,
   };
 }
@@ -195,9 +240,44 @@ export function getPlayer(s: GameState, id: string): Player | undefined {
   return s.players.find((p) => p.id === id);
 }
 
-export function roundSeconds(settings: Settings, type: RoundType): number {
+export function roundSeconds(settings: Settings, type: RoundType, stage?: Stage): number {
   const p = PACE[settings.pace] ?? PACE.fast;
+  const st = STAGE_SECONDS[settings.pace] ?? STAGE_SECONDS.fast;
+  switch (stage) {
+    case 'roles':
+      return st.roles;
+    case 'talk':
+      return st.talk;
+    case 'vote':
+      return st.vote;
+    case 'write':
+      return st.write;
+    case 'secret':
+      return p.type;
+    case 'guess':
+      return type === 'whoSaid' ? st.vote : p.type;
+  }
   return type === 'estimate' ? p.type : p.tap;
+}
+
+/** How many imposters: usually 1, sometimes 2, now and then none or everyone. Nobody is told. */
+export function imposterCount(players: number, rand: () => number): number {
+  const r = rand();
+  if (r < 0.1) return 0;
+  if (r < 0.18) return players;
+  if (r < 0.43 && players >= 4) return 2;
+  return 1;
+}
+
+function shuffle<T>(list: T[], rand: () => number): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = out.at(i)!;
+    out.splice(i, 1, out.at(j)!);
+    out.splice(j, 1, tmp);
+  }
+  return out;
 }
 
 function bump(s: GameState): GameState {
@@ -230,7 +310,8 @@ export function pickQuestion(
 ): { q: Question; used: string[] } | null {
   const types = s.settings.types.length ? s.settings.types : ALL_TYPES;
   // Most likely to needs at least 2 players to vote between.
-  const usable = types.filter((t) => t !== 'mostLikely' || s.players.length >= 2);
+  const n = s.players.length;
+  const usable = types.filter((t) => (t !== 'mostLikely' || n >= 2) && (!GROUP_TYPES.includes(t) || n >= 3));
   if (!usable.length) return null;
   const hi = s.settings.spice;
   const lo = Math.max(1, hi - 1);
@@ -255,11 +336,18 @@ export function pickQuestion(
   return { q, used: [...used, q.id] };
 }
 
-function startRound(s: GameState, now: number, rand: () => number): GameState {
+function startRound(s: GameState, now: number, rand: () => number, present: string[] = []): GameState {
   const picked = pickQuestion(s, rand);
   if (!picked) return s;
   const { q, used } = picked;
   const n = s.roundNo + 1;
+  const stage = FIRST_STAGE[q.type];
+  let imposters: string[] | undefined;
+  if (q.type === 'imposter') {
+    const online = s.players.filter((p) => present.includes(p.id));
+    const pool = (online.length >= 3 ? online : s.players).map((p) => p.id);
+    imposters = shuffle(pool, rand).slice(0, imposterCount(pool.length, rand));
+  }
   return bump({
     ...s,
     phase: 'question',
@@ -277,7 +365,56 @@ function startRound(s: GameState, now: number, rand: () => number): GameState {
       unit: q.unit,
       spice: q.spice,
       startedAt: now,
-      endsAt: now + roundSeconds(s.settings, q.type) * 1000,
+      endsAt: now + roundSeconds(s.settings, q.type, stage) * 1000,
+      answers: {},
+      times: {},
+      ...(stage ? { stage, secrets: {} } : {}),
+      ...(imposters ? { imposters, word: q.word } : {}),
+    },
+  });
+}
+
+function skipRound(s: GameState, now: number): GameState {
+  const round = s.round!;
+  return bump({
+    ...s,
+    phase: 'reveal',
+    round: {
+      ...round,
+      result: { penalties: {}, lines: [L.notEnough()] },
+      nextAt: now + (PACE[s.settings.pace] ?? PACE.fast).reveal * 1000,
+    },
+  });
+}
+
+/** Moves a multi-step round to its next step (or skips it if too few people took part). */
+function advanceStage(s: GameState, now: number, rand: () => number): GameState {
+  const r = s.round!;
+  const stage = r.stage ? NEXT_STAGE[r.stage] : undefined;
+  if (!stage) return s;
+  const secrets = r.secrets ?? {};
+  const inGame = (id: string) => s.players.some((p) => p.id === id);
+  let extra: Partial<Round> = {};
+  if (r.type === 'roomStats') {
+    const nums = Object.keys(secrets)
+      .filter(inGame)
+      .map((id) => Number(secrets[id]));
+    if (nums.length < 2) return skipRound(s, now);
+    extra = { answer: nums.reduce((a, b) => a + b, 0) };
+  }
+  if (r.type === 'whoSaid') {
+    const authors = Object.keys(secrets).filter(inGame);
+    if (authors.length < 2) return skipRound(s, now);
+    extra = { author: authors.at(Math.floor(rand() * authors.length)) };
+  }
+  return bump({
+    ...s,
+    round: {
+      ...r,
+      ...extra,
+      stage,
+      startedAt: now,
+      endsAt: now + roundSeconds(s.settings, r.type, stage) * 1000,
       answers: {},
       times: {},
     },
@@ -302,13 +439,21 @@ export function scoreRound(round: Round, players: Player[], present: string[], o
   const penalties: Record<string, number> = {};
   const lines: string[] = [];
   const add = (id: string, n: number) => (penalties[id] = (penalties[id] ?? 0) + n);
-  const expected = players.filter((p) => present.includes(p.id) || round.answers[p.id] !== undefined).map((p) => p.id);
+  const expected = players
+    .filter((p) => present.includes(p.id) || round.answers[p.id] !== undefined)
+    .map((p) => p.id)
+    .filter((id) => !(round.type === 'whoSaid' && id === round.author)); // the author doesn't guess
   const answered = expected.filter((id) => round.answers[id] !== undefined);
   const silent = expected.filter((id) => round.answers[id] === undefined);
   let giver: RoundResult['giver'];
 
-  if (round.type === 'estimate' && round.answer !== undefined) {
+  if ((round.type === 'estimate' || round.type === 'roomStats') && round.answer !== undefined) {
     const target = round.answer;
+    const bet = (id: string) => (round.bets?.[id] ? 2 : 1);
+    if (round.type === 'roomStats') {
+      const secrets = Object.values(round.secrets ?? {}).map(Number);
+      lines.push(L.roomStatsTotal(target, Math.max(0, ...secrets)));
+    }
     const dist = (id: string) => Math.abs(Number(round.answers[id]) - target);
     if (answered.length) {
       const ds = answered.map(dist);
@@ -317,16 +462,62 @@ export function scoreRound(round: Round, players: Player[], present: string[], o
       const furthest = answered.filter((id) => dist(id) === max);
       const closest = answered.filter((id) => dist(id) === min);
       if (answered.length > 1 && max !== min) {
-        furthest.forEach((id) => add(id, SIPS.estimateLoser));
+        furthest.forEach((id) => add(id, SIPS.estimateLoser * bet(id)));
         const diff = `${formatNumber(max)}${round.unit ? ` ${round.unit}` : ''}`;
         lines.push(L.estimateLoser(spice, rand, furthest.map(name), diff, SIPS.estimateLoser));
         if (closest.length === 1) {
-          giver = { playerId: closest[0], sips: min === 0 ? SIPS.estimateGive * 2 : SIPS.estimateGive };
-          lines.push(L.estimateGiver(spice, rand, name(closest[0]), giver.sips, min === 0));
+          const sips = (min === 0 ? SIPS.estimateGive * 2 : SIPS.estimateGive) * bet(closest[0]);
+          giver = { playerId: closest[0], sips };
+          lines.push(L.estimateGiver(spice, rand, name(closest[0]), sips, min === 0));
         }
+        const doubled = [...furthest, ...(closest.length === 1 ? closest : [])].filter((id) => bet(id) === 2);
+        if (doubled.length) lines.push(L.doubledDown(doubled.map(name)));
       } else if (answered.length > 1) {
         lines.push(L.estimateTie(spice));
       }
+    }
+  } else if (round.type === 'imposter') {
+    const imps = round.imposters ?? [];
+    if (imps.length && expected.every((id) => imps.includes(id))) {
+      expected.forEach((id) => add(id, SIPS.imposterAll));
+      lines.push(L.allImposters(SIPS.imposterAll));
+    } else {
+      if (!imps.length) lines.push(L.noImposter());
+      // Only innocents' votes count; imposters vote to blend in.
+      const innocentVoters = answered.filter((id) => !imps.includes(id));
+      const wrong = innocentVoters.filter((id) => {
+        const v = String(round.answers[id]);
+        return imps.length ? !imps.includes(v) : v !== 'nobody';
+      });
+      if (wrong.length) {
+        wrong.forEach((id) => add(id, SIPS.imposterWrong));
+        lines.push(L.wrongVoters(spice, rand, wrong.map(name), SIPS.imposterWrong));
+      }
+      const caught = imps.filter((i) => innocentVoters.some((v) => round.answers[v] === i));
+      if (caught.length) {
+        caught.forEach((id) => add(id, SIPS.imposterCaught));
+        lines.push(L.impostersCaught(spice, rand, caught.map(name), SIPS.imposterCaught));
+      }
+      const escaped = imps.filter((i) => !caught.includes(i));
+      if (escaped.length) {
+        expected.filter((id) => !imps.includes(id)).forEach((id) => add(id, SIPS.imposterEscaped));
+        lines.push(L.impostersGotAway(spice, rand, escaped.map(name)));
+      }
+    }
+  } else if (round.type === 'whoSaid' && round.author) {
+    const author = round.author;
+    const right = answered.filter((id) => round.answers[id] === author);
+    const wrong = answered.filter((id) => round.answers[id] !== author);
+    if (wrong.length) {
+      wrong.forEach((id) => add(id, SIPS.whoSaidWrong));
+      lines.push(L.whoSaidWrong(spice, rand, wrong.map(name), SIPS.whoSaidWrong));
+    }
+    if (answered.length && !right.length) {
+      giver = { playerId: author, sips: SIPS.whoSaidGive };
+      lines.push(L.whoSaidNobody(spice, name(author), SIPS.whoSaidGive));
+    } else if (answered.length >= 2 && !wrong.length) {
+      add(author, SIPS.whoSaidPredictable);
+      lines.push(L.whoSaidEveryone(spice, name(author), SIPS.whoSaidPredictable));
     }
   } else if (round.type === 'mostLikely') {
     const votes: Record<string, number> = {};
@@ -420,7 +611,7 @@ function startDebt(s: GameState, debtor: Player, now: number): GameState {
 /** After a reveal: the Debt Collector if someone owes too much, otherwise the next question. */
 function advance(s: GameState, now: number, present: string[], rand: () => number): GameState {
   const debtor = findDebtor(s, present);
-  return debtor ? startDebt(s, debtor, now) : startRound(s, now, rand);
+  return debtor ? startDebt(s, debtor, now) : startRound(s, now, rand, present);
 }
 
 function autoGive(s: GameState, now: number, present: string[], rand: () => number): GameState {
@@ -477,16 +668,40 @@ export function reduce(
 
     case 'answer': {
       if (s.phase !== 'question' || !s.round || !getPlayer(s, from)) return s;
-      if (s.round.answers[from] !== undefined) return s; // answers are final
+      const r = s.round;
+      if (isEarlyStage(r)) {
+        // Earlier steps: Imposter "got it" taps, Room stats numbers, Who said it texts.
+        if (r.stage === 'talk' || r.secrets?.[from] !== undefined) return s;
+        let secret: number | string;
+        if (r.stage === 'roles') secret = 'ready';
+        else if (r.stage === 'secret') {
+          secret = Math.round(Number(a.value));
+          if (!Number.isFinite(secret) || secret < 0 || secret > 1_000_000) return s;
+        } else {
+          secret = String(a.value ?? '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, MAX_TEXT);
+          if (!secret) return s;
+        }
+        const next = bump({ ...s, round: { ...r, secrets: { ...(r.secrets ?? {}), [from]: secret } } });
+        return everyoneSubmitted(next, present) ? advanceStage(next, now, rand) : next;
+      }
+      if (r.answers[from] !== undefined) return s; // answers are final
+      if (r.type === 'whoSaid' && from === r.author) return s; // no guessing your own
       let value: number | string = a.value;
-      if (s.round.type === 'estimate') {
+      if (r.type === 'estimate' || r.type === 'roomStats') {
         value = Number(a.value);
         if (!Number.isFinite(value)) return s;
-      } else if (s.round.type === 'hotTake') {
+      } else if (r.type === 'hotTake') {
         if (value !== 'agree' && value !== 'disagree') return s;
-      } else if (s.round.type === 'mostLikely') {
+      } else if (r.type === 'mostLikely' || r.type === 'whoSaid') {
         if (!getPlayer(s, String(value))) return s;
+      } else if (r.type === 'imposter') {
+        if (value === from || (value !== 'nobody' && !getPlayer(s, String(value)))) return s;
       }
+      const bets =
+        a.bet && (r.type === 'estimate' || r.type === 'roomStats') ? { ...(r.bets ?? {}), [from]: true } : r.bets;
       // Lock-in time as the player's phone saw it (host clock), kept inside the round's window.
       const claimed = Number(a.at);
       const at = Math.min(now, Math.max(s.round.startedAt, Number.isFinite(claimed) ? claimed : now));
@@ -496,6 +711,7 @@ export function reduce(
           ...s.round,
           answers: { ...s.round.answers, [from]: value },
           times: { ...(s.round.times ?? {}), [from]: at },
+          ...(bets ? { bets } : {}),
         },
       });
       return everyoneAnswered(next, present) ? closeRound(next, present, now, rand) : next;
@@ -542,15 +758,17 @@ export function reduce(
 
     case 'start':
       if (s.phase !== 'lobby') return s;
-      return startRound(s, now, rand);
+      return startRound(s, now, rand, present);
 
     case 'next':
-      if (s.phase === 'lobby') return startRound(s, now, rand);
+      if (s.phase === 'lobby') return startRound(s, now, rand, present);
       if (s.phase === 'reveal') return advance(s, now, present, rand);
-      if (s.phase === 'event') return startRound(s, now, rand);
+      if (s.phase === 'event') return startRound(s, now, rand, present);
       return s;
 
     case 'close':
+      // On a multi-step round the host's "skip ahead" moves to the next step.
+      if (s.phase === 'question' && isEarlyStage(s.round)) return advanceStage(s, now, rand);
       return closeRound(s, present, now, rand);
 
     case 'pause':
@@ -600,7 +818,7 @@ export function reduce(
         round,
       });
       // Kicking the person the Debt Collector is waiting on moves the game along.
-      return s.phase === 'event' && s.event?.target === a.target ? startRound(next, now, rand) : next;
+      return s.phase === 'event' && s.event?.target === a.target ? startRound(next, now, rand, present) : next;
     }
 
     case 'settings': {
@@ -623,10 +841,18 @@ export function reduce(
 }
 
 function everyoneAnswered(s: GameState, present: string[]): boolean {
-  if (!s.round) return false;
-  const expected = s.players.filter((p) => present.includes(p.id));
+  const r = s.round;
+  if (!r || isEarlyStage(r)) return false;
+  const expected = s.players.filter((p) => present.includes(p.id) && !(r.type === 'whoSaid' && p.id === r.author));
   if (!expected.length) return false;
-  return expected.every((p) => s.round!.answers[p.id] !== undefined);
+  return expected.every((p) => r.answers[p.id] !== undefined);
+}
+
+function everyoneSubmitted(s: GameState, present: string[]): boolean {
+  const r = s.round;
+  if (!r || !isEarlyStage(r) || r.stage === 'talk') return false;
+  const expected = s.players.filter((p) => present.includes(p.id));
+  return expected.length > 0 && expected.every((p) => r.secrets?.[p.id] !== undefined);
 }
 
 function chargeInterest(s: GameState, now: number, present: string[]): GameState {
@@ -652,6 +878,10 @@ export function tick(s: GameState, now: number, present: string[], rand: () => n
   const next = chargeInterest(s, now, present);
 
   if (next.phase === 'question' && next.round) {
+    if (isEarlyStage(next.round)) {
+      if (now >= next.round.endsAt || everyoneSubmitted(next, present)) return advanceStage(next, now, rand);
+      return next;
+    }
     if (now >= next.round.endsAt || everyoneAnswered(next, present)) return closeRound(next, present, now, rand);
     return next;
   }
@@ -671,7 +901,8 @@ export function tick(s: GameState, now: number, present: string[], rand: () => n
         event: { ...ev, outcome: 'late', nextAt: now + DEBT.showMs },
       });
     }
-    if (ev.outcome && ev.nextAt && now >= ev.nextAt && next.settings.autoNext) return startRound(next, now, rand);
+    if (ev.outcome && ev.nextAt && now >= ev.nextAt && next.settings.autoNext)
+      return startRound(next, now, rand, present);
   }
 
   return next;

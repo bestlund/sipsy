@@ -6,6 +6,8 @@ import QRCode from 'qrcode';
 import {
   ALL_TYPES,
   INTEREST,
+  MAX_TEXT,
+  isEarlyStage,
   PACE,
   SPICE_LABEL,
   TYPE_LABEL,
@@ -17,6 +19,7 @@ import {
   type RoundType,
   type Settings,
   type Spice,
+  type Stage,
 } from '@/lib/game';
 import { useGame } from '@/lib/useGame';
 import { useSounds } from '@/lib/useSounds';
@@ -289,6 +292,7 @@ function Segmented<T extends string | number>({
     <div className="segmented" role="radiogroup">
       {options.map((o) => (
         <button
+          type="button"
           key={String(o.value)}
           role="radio"
           aria-checked={o.value === value}
@@ -314,7 +318,13 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <button className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} onClick={() => onChange(!on)}>
+    <button
+      type="button"
+      className={`toggle ${on ? 'on' : ''}`}
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+    >
       <span>
         <strong>{label}</strong>
         <span className="muted small block">{hint}</span>
@@ -457,13 +467,7 @@ function Lobby({
                   key={t}
                   on={st.types.includes(t)}
                   label={TYPE_LABEL[t]}
-                  hint={
-                    t === 'estimate'
-                      ? 'Guess a number. Furthest off drinks 3, closest hands out 2.'
-                      : t === 'mostLikely'
-                        ? 'Vote on someone in the room. One sip per vote.'
-                        : 'Agree or disagree. The minority drinks 2.'
-                  }
+                  hint={ROUND_HINT[t]}
                   onChange={() => toggleType(t)}
                 />
               ))}
@@ -540,16 +544,35 @@ function PlayerList({ g, state, scores }: { g: G; state: GameState; scores?: boo
   );
 }
 
+const STAGE_LABEL: Record<Stage, string> = {
+  roles: 'Your role',
+  talk: 'Talk',
+  vote: 'Vote',
+  secret: 'Secret answer',
+  write: 'Write',
+  guess: 'Guess',
+};
+
+const ROUND_HINT: Record<RoundType, string> = {
+  estimate: 'Guess a number. Furthest off drinks 3, closest hands out 2.',
+  mostLikely: 'Vote on someone in the room. One sip per vote.',
+  hotTake: 'Agree or disagree. The minority drinks 2.',
+  roomStats: 'Everyone secretly answers a number about themselves, then guesses the room total. 3+ players.',
+  whoSaid: 'Anonymous answers. One gets read out, guess who wrote it. 3+ players.',
+  imposter: 'Secret word, unknown number of imposters. Talk, then vote. Best on its own. 3+ players.',
+};
+
 function Countdown({ g, state }: { g: G; state: GameState }) {
   const r = state.round!;
   const total = r.endsAt - r.startedAt;
-  const left = Math.max(0, r.endsAt - g.hostNow);
+  const left = Math.min(total, Math.max(0, r.endsAt - g.hostNow));
   const secs = Math.ceil(left / 1000);
   return (
     <>
       <div className="timer">
         <span>
           Round {r.n} · {TYPE_LABEL[r.type]}
+          {r.stage ? ` · ${STAGE_LABEL[r.stage]}` : ''}
         </span>
         <span className={`secs ${secs <= 3 ? 'hot' : ''}`}>{secs}</span>
       </div>
@@ -560,110 +583,335 @@ function Countdown({ g, state }: { g: G; state: GameState }) {
   );
 }
 
+/** Sends an answer and keeps re-sending it until the host has it (dropped messages happen). */
+function useSubmit(g: G, roundKey: string, received: boolean) {
+  const { dispatch, clock } = g;
+  const [sent, setSent] = useState<{ v: string | number; at: number; bet?: boolean } | null>(null);
+  useEffect(() => setSent(null), [roundKey]);
+  useEffect(() => {
+    if (sent === null || received) return;
+    const id = setInterval(() => dispatch({ t: 'answer', value: sent.v, at: sent.at, bet: sent.bet }), 2000);
+    return () => clearInterval(id);
+  }, [sent, received, dispatch]);
+  const submit = (v: string | number, bet?: boolean) => {
+    const at = clock();
+    setSent({ v, at, bet });
+    dispatch({ t: 'answer', value: v, at, bet });
+  };
+  return { sent, submit };
+}
+
+function Waiting({ state, g, done }: { state: GameState; g: G; done: (id: string) => boolean }) {
+  const waiting = state.players.filter((p) => g.present.includes(p.id) && !done(p.id));
+  if (!waiting.length) return null;
+  return <p className="muted small">Waiting for {waiting.map((p) => p.name).join(', ')}</p>;
+}
+
+function HostSkip({ g, label }: { g: G; label: string }) {
+  if (!g.isHost) return null;
+  return (
+    <button className="ghost small" style={{ width: '100%', marginTop: 8 }} onClick={() => g.dispatch({ t: 'close' })}>
+      {label}
+    </button>
+  );
+}
+
 function Question({ g, state }: { g: G; state: GameState }) {
   const r = state.round!;
-  const mine = r.answers[g.me];
+  if (r.type === 'imposter') return <ImposterQuestion g={g} state={state} />;
+  if (isEarlyStage(r)) return <SecretStep g={g} state={state} />;
+  return <AnswerStep g={g} state={state} />;
+}
+
+function NumberForm({
+  placeholder,
+  onSubmit,
+  allowBet,
+}: {
+  placeholder: string;
+  onSubmit: (n: number, bet: boolean) => void;
+  allowBet?: boolean;
+}) {
   const [value, setValue] = useState('');
-  const [sent, setSent] = useState<{ v: string | number; at: number } | null>(null);
-  const { dispatch, clock } = g;
+  const [bet, setBet] = useState(false);
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = Number(value.replace(/\s/g, '').replace(',', '.'));
+        if (value.trim() && Number.isFinite(n)) onSubmit(n, bet);
+      }}
+    >
+      <input
+        inputMode="decimal"
+        enterKeyHint="go"
+        autoFocus
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {allowBet && (
+        <Toggle
+          on={bet}
+          label="Double down 🎲"
+          hint="Furthest off drinks 6, closest hands out double."
+          onChange={setBet}
+        />
+      )}
+      <button className="primary" type="submit" disabled={!value.trim()}>
+        Lock in
+      </button>
+    </form>
+  );
+}
 
-  // reset local input between rounds
-  useEffect(() => {
-    setValue('');
-    setSent(null);
-  }, [r.n]);
-
-  const answer = (v: string | number) => {
-    const at = clock();
-    setSent({ v, at });
-    dispatch({ t: 'answer', value: v, at });
-  };
-
-  // Resend if the host hasn't registered our answer yet (e.g. a dropped message).
-  useEffect(() => {
-    if (sent === null || mine !== undefined) return;
-    const id = setInterval(() => dispatch({ t: 'answer', value: sent.v, at: sent.at }), 2000);
-    return () => clearInterval(id);
-  }, [sent, mine, dispatch]);
-
-  const waitingFor = state.players.filter((p) => g.present.includes(p.id) && r.answers[p.id] === undefined);
-  const lockedCount = Object.keys(r.answers).length;
+function AnswerStep({ g, state }: { g: G; state: GameState }) {
+  const r = state.round!;
+  const mine = r.answers[g.me];
+  const { sent, submit } = useSubmit(g, `${r.n}-${r.stage ?? ''}`, mine !== undefined);
+  const isAuthor = r.type === 'whoSaid' && r.author === g.me;
   const locked = mine !== undefined || sent !== null;
   const shown = mine ?? sent?.v;
+  const expected = state.players.filter(
+    (p) => g.present.includes(p.id) && !(r.type === 'whoSaid' && p.id === r.author),
+  ).length;
+
+  const lockedLabel = () => {
+    if (r.type === 'mostLikely' || r.type === 'whoSaid') return nameOf(state, String(shown));
+    if (r.type === 'estimate' || r.type === 'roomStats')
+      return `${formatNumber(Number(shown))}${(r.bets?.[g.me] ?? sent?.bet) ? ' (doubled down)' : ''}`;
+    return shown === 'agree' ? 'Agree' : 'Disagree';
+  };
 
   return (
     <div className="card">
       <Countdown g={g} state={state} />
-      <div className="prompt">{r.prompt}</div>
+      {r.type === 'roomStats' ? (
+        <>
+          <div className="prompt">Guess the room’s total</div>
+          <p className="muted small">
+            “{r.prompt}” · {Object.keys(r.secrets ?? {}).length} people answered
+          </p>
+        </>
+      ) : r.type === 'whoSaid' ? (
+        <>
+          <p className="muted small">{r.prompt}</p>
+          <blockquote className="quote">“{String(r.secrets?.[r.author ?? ''] ?? '')}”</blockquote>
+          <div className="prompt small-prompt">Who wrote this?</div>
+        </>
+      ) : (
+        <div className="prompt">{r.prompt}</div>
+      )}
 
-      {locked ? (
+      {isAuthor ? (
+        <p className="center">That one’s yours 🤫 Keep a straight face.</p>
+      ) : locked ? (
         <div className="stack">
           <p>
-            ✓ Locked in:{' '}
-            <strong>
-              {r.type === 'mostLikely'
-                ? nameOf(state, String(shown))
-                : r.type === 'estimate'
-                  ? formatNumber(Number(shown))
-                  : shown === 'agree'
-                    ? 'Agree'
-                    : 'Disagree'}
-            </strong>
+            ✓ Locked in: <strong>{lockedLabel()}</strong>
           </p>
-          {waitingFor.length > 0 && (
-            <p className="muted small">Waiting for {waitingFor.map((p) => p.name).join(', ')}</p>
-          )}
-        </div>
-      ) : r.type === 'estimate' ? (
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const n = Number(value.replace(/\s/g, '').replace(',', '.'));
-            if (value.trim() && Number.isFinite(n)) answer(n);
-          }}
-        >
-          <input
-            inputMode="decimal"
-            enterKeyHint="go"
-            autoFocus
-            placeholder="First instinct…"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
+          <Waiting
+            g={g}
+            state={state}
+            done={(id) => r.answers[id] !== undefined || (r.type === 'whoSaid' && id === r.author)}
           />
-          <button className="primary" type="submit" disabled={!value.trim()}>
-            Lock in
-          </button>
-        </form>
+        </div>
+      ) : r.type === 'estimate' || r.type === 'roomStats' ? (
+        <NumberForm
+          key={`${r.n}-${r.stage ?? ''}`}
+          placeholder={r.type === 'roomStats' ? 'Room total…' : 'First instinct…'}
+          allowBet
+          onSubmit={(n, bet) => submit(n, bet)}
+        />
       ) : r.type === 'hotTake' ? (
         <div className="row">
-          <button className="primary big" onClick={() => answer('agree')}>
+          <button className="primary big" onClick={() => submit('agree')}>
             Agree 👍
           </button>
-          <button className="big" onClick={() => answer('disagree')}>
+          <button className="big" onClick={() => submit('disagree')}>
             Disagree 👎
           </button>
         </div>
       ) : (
         <div className="grid2">
-          {state.players.map((p) => (
-            <button key={p.id} onClick={() => answer(p.id)}>
-              {p.name}
-              {p.id === g.me ? ' (you)' : ''}
-            </button>
-          ))}
+          {state.players
+            .filter((p) => r.type !== 'whoSaid' || p.id !== g.me)
+            .map((p) => (
+              <button key={p.id} onClick={() => submit(p.id)}>
+                {p.name}
+                {p.id === g.me ? ' (you)' : ''}
+              </button>
+            ))}
         </div>
       )}
 
       <p className="muted small center" style={{ marginTop: 12 }}>
-        {lockedCount}/{state.players.filter((p) => g.present.includes(p.id)).length} locked in
+        {Object.keys(r.answers).length}/{expected} locked in
       </p>
+      <HostSkip g={g} label="End round now" />
+    </div>
+  );
+}
 
-      {g.isHost && (
-        <button className="ghost small" style={{ width: '100%' }} onClick={() => dispatch({ t: 'close' })}>
-          End round now
-        </button>
+/** Room stats (a secret number) and Who said it (an anonymous text). */
+function SecretStep({ g, state }: { g: G; state: GameState }) {
+  const r = state.round!;
+  const done = r.secrets?.[g.me] !== undefined;
+  const { sent, submit } = useSubmit(g, `${r.n}-${r.stage}`, done);
+  const [text, setText] = useState('');
+  useEffect(() => setText(''), [r.n]);
+  const count = Object.keys(r.secrets ?? {}).length;
+  const online = state.players.filter((p) => g.present.includes(p.id)).length;
+
+  return (
+    <div className="card">
+      <Countdown g={g} state={state} />
+      <div className="prompt">{r.prompt}</div>
+      <p className="muted small">
+        {r.type === 'roomStats'
+          ? 'Only you see your number. Be honest: next, everyone guesses the room’s total.'
+          : 'Anonymous. One answer gets read out and everyone guesses who wrote it.'}
+      </p>
+      {done || sent ? (
+        <div className="stack">
+          <p>✓ Sent.</p>
+          <Waiting g={g} state={state} done={(id) => r.secrets?.[id] !== undefined} />
+        </div>
+      ) : r.type === 'roomStats' ? (
+        <NumberForm key={`${r.n}-secret`} placeholder="Your number" onSubmit={(n) => submit(Math.round(n))} />
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) submit(text.trim());
+          }}
+        >
+          <input
+            autoFocus
+            maxLength={MAX_TEXT}
+            enterKeyHint="send"
+            placeholder="Your answer…"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="muted small" style={{ textAlign: 'right' }}>
+            {text.length}/{MAX_TEXT}
+          </div>
+          <button className="primary" type="submit" disabled={!text.trim()}>
+            Send anonymously
+          </button>
+        </form>
       )}
+      <p className="muted small center" style={{ marginTop: 12 }}>
+        {count}/{online} answered
+      </p>
+      <HostSkip g={g} label="Move on now" />
+    </div>
+  );
+}
+
+function RoleCard({ state, me }: { state: GameState; me: string }) {
+  const r = state.round!;
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [r.n]);
+  const imposter = r.imposters?.includes(me);
+  return (
+    <button className={`rolecard ${open ? 'open' : ''}`} onClick={() => setOpen((o) => !o)}>
+      {!open ? (
+        <>
+          <span className="role-title">Tap to see your role</span>
+          <span className="muted small block">Cover your screen 👀</span>
+        </>
+      ) : imposter ? (
+        <>
+          <span className="role-title bad-text">You’re an imposter 🕵️</span>
+          <span className="small block">Category: {r.prompt}</span>
+          <span className="muted small block">Blend in. There might be more of you. Or you might be alone.</span>
+        </>
+      ) : (
+        <>
+          <span className="muted small block">The word is</span>
+          <span className="role-word">{r.word}</span>
+          <span className="muted small block">Category: {r.prompt}. Somebody here doesn’t know it. Maybe.</span>
+        </>
+      )}
+      <span className="muted small block" style={{ marginTop: 8 }}>
+        {open ? 'Tap to hide' : ''}
+      </span>
+    </button>
+  );
+}
+
+function ImposterQuestion({ g, state }: { g: G; state: GameState }) {
+  const r = state.round!;
+  const ready = r.secrets?.[g.me] !== undefined;
+  const voted = r.answers[g.me];
+  const { sent, submit } = useSubmit(g, `${r.n}-${r.stage}`, r.stage === 'roles' ? ready : voted !== undefined);
+  const online = state.players.filter((p) => g.present.includes(p.id)).length;
+
+  if (r.stage === 'roles') {
+    return (
+      <div className="card stack">
+        <Countdown g={g} state={state} />
+        <RoleCard state={state} me={g.me} />
+        {ready || sent ? (
+          <Waiting g={g} state={state} done={(id) => r.secrets?.[id] !== undefined} />
+        ) : (
+          <button className="primary" onClick={() => submit('ready')}>
+            Got it
+          </button>
+        )}
+        <HostSkip g={g} label="Start talking now" />
+      </div>
+    );
+  }
+
+  if (r.stage === 'talk') {
+    return (
+      <div className="card stack">
+        <Countdown g={g} state={state} />
+        <div className="prompt">Go around the room: everyone says ONE word about it.</div>
+        <p className="muted small">Imposters, bluff. Everyone else, don’t make it too obvious.</p>
+        <RoleCard state={state} me={g.me} />
+        <HostSkip g={g} label="Start the vote" />
+      </div>
+    );
+  }
+
+  const shown = voted ?? sent?.v;
+  return (
+    <div className="card stack">
+      <Countdown g={g} state={state} />
+      <div className="prompt">Who’s an imposter?</div>
+      {shown !== undefined ? (
+        <>
+          <p>
+            ✓ You voted: <strong>{shown === 'nobody' ? 'No imposter' : nameOf(state, String(shown))}</strong>
+          </p>
+          <Waiting g={g} state={state} done={(id) => r.answers[id] !== undefined} />
+        </>
+      ) : (
+        <>
+          <div className="grid2">
+            {state.players
+              .filter((p) => p.id !== g.me)
+              .map((p) => (
+                <button key={p.id} onClick={() => submit(p.id)}>
+                  {p.name}
+                </button>
+              ))}
+          </div>
+          <button className="ghost" onClick={() => submit('nobody')}>
+            No imposter 🤷
+          </button>
+        </>
+      )}
+      <p className="muted small center">
+        {Object.keys(r.answers).length}/{online} voted
+      </p>
+      <HostSkip g={g} label="End the vote now" />
     </div>
   );
 }
@@ -674,6 +922,77 @@ function NextIn({ g, at }: { g: G; at?: number }) {
   return <p className="muted small center">Next up in {secs}…</p>;
 }
 
+function RoundSummary({ g, state }: { g: G; state: GameState }) {
+  const r = state.round!;
+  if (r.type === 'imposter') {
+    const imps = r.imposters ?? [];
+    const allOfThem = imps.length > 0 && imps.length >= state.players.length;
+    return (
+      <div className="center stack" style={{ marginBottom: 8 }}>
+        <div className="prompt small-prompt">
+          {!imps.length
+            ? 'There was no imposter 😈'
+            : allOfThem
+              ? 'Everyone was an imposter 🤡'
+              : `${imps.length > 1 ? 'Imposters' : 'Imposter'}: ${imps.map((id) => nameOf(state, id)).join(', ')} 🕵️`}
+        </div>
+        <p className="muted small">
+          The word was <strong>{r.word}</strong> ({r.prompt})
+        </p>
+      </div>
+    );
+  }
+  if (r.type === 'whoSaid') {
+    const others = Object.entries(r.secrets ?? {})
+      .filter(([id]) => id !== r.author)
+      .map(([, text]) => String(text))
+      .sort((a, b) => a.localeCompare(b));
+    return (
+      <>
+        <p className="muted small">{r.prompt}</p>
+        <blockquote className="quote">“{String(r.secrets?.[r.author ?? ''] ?? '')}”</blockquote>
+        <p>
+          Written by <strong>{nameOf(state, r.author ?? '')}</strong>
+        </p>
+        {others.length > 0 && (
+          <details className="others">
+            <summary className="muted small">Everyone else’s answers (anonymous)</summary>
+            <ul className="list">
+              {others.map((t, i) => (
+                <li key={i}>“{t}”</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </>
+    );
+  }
+  if (r.type === 'roomStats') {
+    const nums = Object.values(r.secrets ?? {})
+      .map(Number)
+      .sort((a, b) => a - b);
+    return (
+      <>
+        <div className="prompt small-prompt">{r.prompt}</div>
+        <p>
+          Room total: <strong style={{ fontSize: 28 }}>{formatNumber(r.answer ?? 0)}</strong>
+        </p>
+        <p className="muted small">Answers, no names: {nums.join(', ')}</p>
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="prompt small-prompt">{r.prompt}</div>
+      {r.type === 'estimate' && r.answer !== undefined && (
+        <p>
+          Answer: <strong style={{ fontSize: 28 }}>{formatNumber(r.answer)}</strong> {r.unit ?? ''}
+        </p>
+      )}
+    </>
+  );
+}
+
 function Reveal({ g, state }: { g: G; state: GameState }) {
   const r = state.round!;
   const res = r.result!;
@@ -682,13 +1001,20 @@ function Reveal({ g, state }: { g: G; state: GameState }) {
 
   const answerRows = useMemo(() => {
     const ids = Object.keys(r.answers);
-    if (r.type === 'estimate' && r.answer !== undefined) {
+    const bet = (id: string) => (r.bets?.[id] ? ' 🎲' : '');
+    if ((r.type === 'estimate' || r.type === 'roomStats') && r.answer !== undefined) {
       return ids
         .sort((a, b) => Math.abs(Number(r.answers[a]) - r.answer!) - Math.abs(Number(r.answers[b]) - r.answer!))
-        .map((id) => ({ id, label: formatNumber(Number(r.answers[id])) }));
+        .map((id) => ({ id, label: `${formatNumber(Number(r.answers[id]))}${bet(id)}` }));
     }
-    if (r.type === 'mostLikely') {
+    if (r.type === 'mostLikely' || r.type === 'whoSaid') {
       return ids.map((id) => ({ id, label: `→ ${nameOf(state, String(r.answers[id]))}` }));
+    }
+    if (r.type === 'imposter') {
+      return ids.map((id) => ({
+        id,
+        label: `${r.imposters?.includes(id) ? '🕵️ ' : ''}→ ${r.answers[id] === 'nobody' ? 'No imposter' : nameOf(state, String(r.answers[id]))}`,
+      }));
     }
     return ids.map((id) => ({ id, label: r.answers[id] === 'agree' ? 'Agree 👍' : 'Disagree 👎' }));
   }, [r, state]);
@@ -714,12 +1040,7 @@ function Reveal({ g, state }: { g: G; state: GameState }) {
             Round {r.n} · {TYPE_LABEL[r.type]}
           </span>
         </div>
-        <div className="prompt small-prompt">{r.prompt}</div>
-        {r.type === 'estimate' && r.answer !== undefined && (
-          <p>
-            Answer: <strong style={{ fontSize: 28 }}>{formatNumber(r.answer)}</strong> {r.unit ?? ''}
-          </p>
-        )}
+        <RoundSummary g={g} state={state} />
         <ul className="list">
           {answerRows.map((row) => (
             <li key={row.id}>

@@ -31,6 +31,11 @@ Ad-free party drinking game for you and your friends. One person hosts, everyone
 | Estimate | Furthest from the answer: +3. Closest hands out 2 (4 if exact). |
 | Most likely to | Everyone votes; the most-voted drinks one per vote. |
 | Hot take | Agree/disagree; the minority drinks 2, a tie means everyone drinks 1. |
+| Room stats | Everyone secretly types a number about themselves, then guesses the room total. Scored like Estimate. |
+| Who said it | Everyone writes an anonymous answer; one is read out and the room guesses the author. Wrong guesses drink 1. Nobody right: the author hands out 3. Everyone right: the author drinks 2. |
+| Imposter | Everyone gets a secret word, imposters only the category. Nobody knows how many imposters there are (0, 1, 2 or everyone). Talk in real life, then vote. Wrong votes drink 2, caught imposters 2, and if one gets away every innocent drinks 1. Off by default. |
+
+On Estimate and Room stats you can **double down**: furthest off drinks 6, closest hands out double.
 
 Not answering in time costs 1 sip. Sips go into your **sip account**; tap *Drink* when you've
 actually drunk them.

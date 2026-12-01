@@ -43,6 +43,8 @@ with sync_playwright() as pw:
     host.get_by_role("radio", name="Unhinged").click()
     host.get_by_role("switch", name=re.compile("^Most likely to")).click()
     host.get_by_role("switch", name=re.compile("^Hot take")).click()
+    host.get_by_role("switch", name=re.compile("^Room stats")).click()
+    host.get_by_role("switch", name=re.compile("^Who said it")).click()
     host.get_by_role("radio", name="Beat").click()
     expect(bo.get_by_text(re.compile(r"Unhinged · Fast · Estimate$"))).to_be_visible(timeout=10000)
     host.screenshot(path=f"{shots}/1-lobby-host.png", full_page=True)

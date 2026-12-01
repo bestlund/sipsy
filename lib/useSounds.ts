@@ -20,9 +20,9 @@ export function useSounds(state: GameState | null, mode: SoundMode, hostNow: num
     const pr = p.round;
     const sameRound = !!r && !!pr && r.n === pr.n;
 
-    if (state.phase === 'question' && (p.phase !== 'question' || !sameRound)) synth.start();
-    if (state.phase === 'question' && sameRound && Object.keys(r!.answers).length > Object.keys(pr!.answers).length)
-      synth.lock();
+    const count = (x: typeof r) => Object.keys(x?.answers ?? {}).length + Object.keys(x?.secrets ?? {}).length;
+    if (state.phase === 'question' && (p.phase !== 'question' || !sameRound || r!.stage !== pr!.stage)) synth.start();
+    else if (state.phase === 'question' && sameRound && count(r) > count(pr)) synth.lock();
     if (state.phase === 'reveal' && p.phase === 'question') {
       synth.reveal();
       if (r?.result && Object.keys(r.result.penalties).length) setTimeout(() => synth.horn(), 450);

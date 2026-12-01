@@ -131,6 +131,93 @@ export const L = {
     return `${giver} took too long. The game picked ${target}: +${sips}`;
   },
 
+  // ----- Imposter -----
+
+  impostersGotAway(spice: Spice, rand: Rand, names: string[]): string {
+    const who = joinNames(names);
+    return pick(
+      byLevel(spice, {
+        1: [`${who} got away. Innocents drink 1`],
+        2: [`${who} fooled all of you. Innocents drink 1`, `Nobody suspected ${who}. Innocents drink 1`],
+        3: [
+          `${who} played you all like fiddles. Innocents drink 1`,
+          `${who} lied to your faces and got away with it. Innocents drink 1`,
+        ],
+      }),
+      rand,
+    );
+  },
+
+  impostersCaught(spice: Spice, rand: Rand, names: string[], sips: number): string {
+    const who = joinNames(names);
+    return pick(
+      byLevel(spice, {
+        1: [`Caught: ${who}. +${sips}`],
+        2: [`Caught red-handed: ${who}. +${sips}`, `${who}, terrible poker face. +${sips}`],
+        3: [`${who}, you lie like shit. +${sips}`, `Busted: ${who}. +${sips}`],
+      }),
+      rand,
+    );
+  },
+
+  wrongVoters(spice: Spice, rand: Rand, names: string[], sips: number): string {
+    const who = joinNames(names);
+    return pick(
+      byLevel(spice, {
+        1: [`Wrong guess: ${who}. +${sips}`],
+        2: [`${who} accused the wrong person. +${sips}`, `Wrong guess, detectives: ${who}. +${sips}`],
+        3: [`${who} accused an innocent. Paranoid much? +${sips}`, `Wrong as fuck: ${who}. +${sips}`],
+      }),
+      rand,
+    );
+  },
+
+  noImposter(): string {
+    return 'There was no imposter. 😈';
+  },
+
+  allImposters(sips: number): string {
+    return `Everyone was the imposter. 🤡 Everyone drinks ${sips}`;
+  },
+
+  // ----- Who said it -----
+
+  whoSaidNobody(spice: Spice, name: string, sips: number): string {
+    return spice >= 3
+      ? `Nobody guessed it was ${name}. Sneaky bastard: hand out ${sips}`
+      : `Nobody guessed it was ${name}. They hand out ${sips}`;
+  },
+
+  whoSaidEveryone(spice: Spice, name: string, sips: number): string {
+    return spice >= 2 ? `Everyone knew it was ${name}. Predictable. +${sips}` : `Everyone guessed ${name}. +${sips}`;
+  },
+
+  whoSaidWrong(spice: Spice, rand: Rand, names: string[], sips: number): string {
+    const who = joinNames(names);
+    return pick(
+      byLevel(spice, {
+        1: [`Wrong guess: ${who}. +${sips}`],
+        2: [`${who} don’t know their friends at all. +${sips}`, `Wrong guess: ${who}. +${sips}`],
+        3: [`${who}, do you even know these people? +${sips}`, `Wrong guess: ${who}. +${sips}`],
+      }),
+      rand,
+    );
+  },
+
+  // ----- Room stats -----
+
+  roomStatsTotal(total: number, max: number): string {
+    return `Room total: ${total}. Highest single answer: ${max}. 👀`;
+  },
+
+  doubledDown(names: string[]): string {
+    return `Doubled down: ${joinNames(names)}`;
+  },
+
+  notEnough(): string {
+    return 'Not enough answers to play this one. Nobody drinks.';
+  },
+
   nobody(): string {
     return 'Nobody drinks this round.';
   },

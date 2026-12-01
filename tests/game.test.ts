@@ -7,6 +7,8 @@ import {
   scoreRound,
   takeOver,
   pickQuestion,
+  imposterCount,
+  isEarlyStage,
   DEBT,
   INTEREST,
   PACE,
@@ -231,7 +233,8 @@ test('question pack: unique ids, sane estimates', () => {
   assert.equal(ids.size, QUESTIONS.length);
   for (const q of QUESTIONS) {
     if (q.type === 'estimate') assert.ok(Number.isFinite(q.answer), q.id);
-    assert.ok(q.prompt.length > 8 && q.prompt.length < 120, q.id);
+    if (q.type === 'imposter') assert.ok(q.word && q.prompt.length >= 3, q.id);
+    else assert.ok(q.prompt.length > 8 && q.prompt.length < 120, q.id);
   }
 });
 
@@ -279,4 +282,174 @@ test('questions do not repeat until the pool is used up', () => {
   // pool of 40 mild hot takes exhausted -> recycles
   s = reduce(s, { t: 'next' }, 'h', 99999, [], rand);
   assert.equal(s.phase, 'question');
+});
+
+// ---------- Phase 2: multi-step rounds ----------
+
+function four(): GameState {
+  let s = lobby();
+  s = reduce(s, { t: 'join', name: 'Cleo' }, 'c', 3);
+  return s;
+}
+const ALL4 = ['h', 'a', 'b', 'c'];
+
+test('group rounds need 3+ players; imposter is off by default', () => {
+  const s = lobby();
+  assert.ok(!s.settings.types.includes('imposter'));
+  const two = reduce(createGame('ABCD', 'h', 'Host', 0), { t: 'join', name: 'Anna' }, 'a', 1);
+  const only = withTypes(two, ['whoSaid', 'roomStats', 'imposter']);
+  assert.equal(pickQuestion(only, seeded()), null);
+  assert.ok(pickQuestion(withTypes(lobby(), ['whoSaid']), seeded()));
+});
+
+test('imposter count: mostly 1, sometimes 2, now and then none or everyone', () => {
+  const rand = seeded(5);
+  const counts: Record<string, number> = {};
+  for (let i = 0; i < 2000; i++) {
+    const n = imposterCount(5, rand);
+    counts[n] = (counts[n] ?? 0) + 1;
+  }
+  assert.deepEqual(Object.keys(counts).sort(), ['0', '1', '2', '5']);
+  assert.ok(counts[1] > counts[2] && counts[2] > counts[0], JSON.stringify(counts));
+  assert.notEqual(
+    imposterCount(3, () => 0.3),
+    2,
+    'no 2 imposters with 3 players',
+  );
+});
+
+function imposterRound(imposters: string[]): GameState {
+  let s = reduce(withTypes(four(), ['imposter'], { slowpoke: false }), { t: 'start' }, 'h', 0, ALL4, seeded());
+  return { ...s, round: { ...s.round!, imposters } };
+}
+
+function toVote(s: GameState): GameState {
+  for (const id of ALL4) s = reduce(s, { t: 'answer', value: 'ready' }, id, 10, ALL4);
+  assert.equal(s.round!.stage, 'talk', 'everyone tapped got it');
+  assert.equal(reduce(s, { t: 'answer', value: 'x' }, 'a', 11, ALL4), s, 'nothing to submit while talking');
+  s = reduce(s, { t: 'close' }, 'h', 12, ALL4); // host starts the vote
+  assert.equal(s.round!.stage, 'vote');
+  return s;
+}
+
+test('imposter: roles -> talk -> vote; wrong voters and caught imposters drink', () => {
+  let s = imposterRound(['b']);
+  assert.equal(s.round!.stage, 'roles');
+  assert.ok(s.round!.word);
+  assert.ok(isEarlyStage(s.round));
+  s = toVote(s);
+  assert.equal(reduce(s, { t: 'answer', value: 'h' }, 'h', 13, ALL4), s, 'no voting for yourself');
+  s = reduce(s, { t: 'answer', value: 'b' }, 'h', 13, ALL4);
+  s = reduce(s, { t: 'answer', value: 'c' }, 'a', 13, ALL4);
+  s = reduce(s, { t: 'answer', value: 'a' }, 'b', 13, ALL4); // imposter deflecting: not judged
+  s = reduce(s, { t: 'answer', value: 'b' }, 'c', 13, ALL4);
+  assert.equal(s.phase, 'reveal');
+  assert.deepEqual(s.round!.result!.penalties, { a: 2, b: 2 });
+});
+
+test('imposter: an uncaught imposter makes every innocent drink; "nobody" is right when there is none', () => {
+  let s = toVote(imposterRound(['c']));
+  for (const [id, v] of [
+    ['h', 'a'],
+    ['a', 'h'],
+    ['b', 'a'],
+    ['c', 'a'],
+  ])
+    s = reduce(s, { t: 'answer', value: v }, id, 20, ALL4);
+  assert.deepEqual(s.round!.result!.penalties, { h: 3, a: 3, b: 3 }, 'wrong vote 2 + escaped 1');
+  let z = toVote(imposterRound([]));
+  for (const [id, v] of [
+    ['h', 'nobody'],
+    ['a', 'nobody'],
+    ['b', 'c'],
+    ['c', 'nobody'],
+  ])
+    z = reduce(z, { t: 'answer', value: v }, id, 20, ALL4);
+  assert.deepEqual(z.round!.result!.penalties, { b: 2 });
+  let all = toVote(imposterRound([...ALL4]));
+  for (const [id, v] of [
+    ['h', 'a'],
+    ['a', 'h'],
+    ['b', 'nobody'],
+    ['c', 'a'],
+  ])
+    all = reduce(all, { t: 'answer', value: v }, id, 20, ALL4);
+  assert.deepEqual(all.round!.result!.penalties, { h: 2, a: 2, b: 2, c: 2 });
+});
+
+test('imposter stages also move on when the timer runs out', () => {
+  let s = imposterRound(['a']);
+  s = tick(s, s.round!.endsAt, ALL4);
+  assert.equal(s.round!.stage, 'talk');
+  s = tick(s, s.round!.endsAt, ALL4);
+  assert.equal(s.round!.stage, 'vote');
+  s = tick(s, s.round!.endsAt, ALL4);
+  assert.equal(s.phase, 'reveal');
+});
+
+test('room stats: secret numbers -> guess the total -> estimate scoring with double down', () => {
+  let s = reduce(withTypes(four(), ['roomStats'], { slowpoke: false }), { t: 'start' }, 'h', 0, ALL4, seeded());
+  assert.equal(s.round!.stage, 'secret');
+  for (const [id, v] of [
+    ['h', 3],
+    ['a', 0],
+    ['b', 9],
+    ['c', 2],
+  ] as const)
+    s = reduce(s, { t: 'answer', value: v }, id, 5, ALL4);
+  assert.equal(s.round!.stage, 'guess');
+  assert.equal(s.round!.answer, 14);
+  s = reduce(s, { t: 'answer', value: 14, bet: true }, 'h', 6, ALL4);
+  s = reduce(s, { t: 'answer', value: 13 }, 'a', 6, ALL4);
+  s = reduce(s, { t: 'answer', value: 100, bet: true }, 'b', 6, ALL4);
+  s = reduce(s, { t: 'answer', value: 20 }, 'c', 6, ALL4);
+  assert.equal(s.phase, 'reveal');
+  assert.equal(s.round!.result!.penalties.b, 6, 'doubled down and furthest: 3 x 2');
+  assert.deepEqual(s.round!.result!.giver, { playerId: 'h', sips: 8 }, 'exact 4 x 2');
+  assert.ok(s.round!.result!.lines.some((l) => l.includes('Room total: 14')));
+});
+
+test('room stats: too few secrets skips the round', () => {
+  let s = reduce(withTypes(four(), ['roomStats']), { t: 'start' }, 'h', 0, ALL4, seeded());
+  s = reduce(s, { t: 'answer', value: 4 }, 'h', 1, ALL4);
+  s = tick(s, s.round!.endsAt, ALL4);
+  assert.equal(s.phase, 'reveal');
+  assert.deepEqual(s.round!.result!.penalties, {});
+});
+
+test('who said it: anonymous texts -> guess the author', () => {
+  let s = reduce(withTypes(four(), ['whoSaid'], { slowpoke: false }), { t: 'start' }, 'h', 0, ALL4, seeded(3));
+  assert.equal(s.round!.stage, 'write');
+  assert.equal(reduce(s, { t: 'answer', value: '   ' }, 'h', 1, ALL4), s, 'empty text rejected');
+  const long = 'x'.repeat(200);
+  for (const id of ALL4) s = reduce(s, { t: 'answer', value: id === 'a' ? long : `answer from ${id}` }, id, 2, ALL4);
+  assert.equal(String(s.round!.secrets!.a).length, 80);
+  assert.equal(s.round!.stage, 'guess');
+  const author = s.round!.author!;
+  assert.ok(ALL4.includes(author));
+  assert.equal(reduce(s, { t: 'answer', value: 'h' }, author, 3, ALL4), s, 'the author cannot guess');
+  const others = ALL4.filter((id) => id !== author);
+  // two right, one wrong
+  s = reduce(s, { t: 'answer', value: author }, others[0], 3, ALL4);
+  s = reduce(s, { t: 'answer', value: author }, others[1], 3, ALL4);
+  s = reduce(s, { t: 'answer', value: others[0] }, others[2], 3, ALL4);
+  assert.equal(s.phase, 'reveal', 'closes without waiting for the author');
+  assert.deepEqual(s.round!.result!.penalties, { [others[2]]: 1 });
+});
+
+test('who said it: nobody guesses -> author hands out; everyone guesses -> author drinks', () => {
+  const play = (right: boolean) => {
+    let s = reduce(withTypes(four(), ['whoSaid'], { slowpoke: false }), { t: 'start' }, 'h', 0, ALL4, seeded(8));
+    for (const id of ALL4) s = reduce(s, { t: 'answer', value: `hi ${id}` }, id, 2, ALL4);
+    const author = s.round!.author!;
+    const others = ALL4.filter((id) => id !== author);
+    others.forEach((id, i) => {
+      s = reduce(s, { t: 'answer', value: right ? author : others[(i + 1) % others.length] }, id, 3, ALL4);
+    });
+    return { s, author };
+  };
+  const nobody = play(false);
+  assert.deepEqual(nobody.s.round!.result!.giver, { playerId: nobody.author, sips: 3 });
+  const all = play(true);
+  assert.deepEqual(all.s.round!.result!.penalties, { [all.author]: 2 });
 });

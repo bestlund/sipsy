@@ -3,7 +3,7 @@
 // mostLikely / hotTake: just a prompt
 // spice: 1 = Mild, 2 = Spicy, 3 = Unhinged. A game set to level L draws from L and L-1.
 
-export type RoundType = 'estimate' | 'mostLikely' | 'hotTake';
+export type RoundType = 'estimate' | 'mostLikely' | 'hotTake' | 'imposter' | 'roomStats' | 'whoSaid';
 export type Spice = 1 | 2 | 3;
 
 export interface Question {
@@ -13,6 +13,8 @@ export interface Question {
   answer?: number;
   unit?: string;
   spice: Spice;
+  /** Imposter rounds: the secret word (the prompt is its category). */
+  word?: string;
 }
 
 // ---------- Mild (the original pack) ----------
@@ -323,6 +325,167 @@ const est = (list: [string, number, string?][], prefix: string, spice: Spice): Q
 const say = (list: string[], type: RoundType, prefix: string, spice: Spice): Question[] =>
   list.map((prompt, i) => ({ id: `${prefix}${i + 1}`, type, prompt, spice }));
 
+// ---------- Imposter: [category, word] ----------
+// Everyone gets the word except the imposters, who only get the category.
+
+const imposterMild: [string, string][] = [
+  ['Food', 'Pizza'],
+  ['Food', 'Sushi'],
+  ['Food', 'Kebab'],
+  ['Food', 'Pancakes'],
+  ['Place', 'Airport'],
+  ['Place', 'Beach'],
+  ['Place', 'IKEA'],
+  ['Place', 'Gym'],
+  ['Place', 'Hospital'],
+  ['Place', 'Library'],
+  ['Animal', 'Penguin'],
+  ['Animal', 'Shark'],
+  ['Animal', 'Cat'],
+  ['Thing', 'Umbrella'],
+  ['Thing', 'Toothbrush'],
+  ['Thing', 'Selfie stick'],
+  ['Job', 'Dentist'],
+  ['Job', 'Pilot'],
+  ['Job', 'Influencer'],
+  ['Activity', 'Karaoke'],
+  ['Activity', 'Camping'],
+  ['Activity', 'Skiing'],
+  ['Drink', 'Espresso'],
+  ['Drink', 'Champagne'],
+  ['Event', 'Wedding'],
+];
+
+const imposterSpicy: [string, string][] = [
+  ['Night out', 'Hangover'],
+  ['Night out', 'Bouncer'],
+  ['Night out', 'Kebab at 4 am'],
+  ['Night out', 'Uber home'],
+  ['Night out', 'Beer pong'],
+  ['Night out', 'Tequila shots'],
+  ['Dating', 'Tinder date'],
+  ['Dating', 'Ghosting'],
+  ['Dating', 'Situationship'],
+  ['Dating', 'Ex'],
+  ['Dating', 'First kiss'],
+  ['Dating', 'Love bombing'],
+  ['Place', 'Strip club'],
+  ['Place', 'Festival'],
+  ['Place', 'Afterparty'],
+  ['Place', 'Ibiza'],
+  ['Thing', 'Drunk text'],
+  ['Thing', 'Fake ID'],
+  ['Thing', 'Hickey'],
+  ['Thing', 'Walk of shame'],
+];
+
+const imposterUnhinged: [string, string][] = [
+  ['Sex', 'Threesome'],
+  ['Sex', 'Handcuffs'],
+  ['Sex', 'One night stand'],
+  ['Sex', 'Morning after'],
+  ['Sex', 'Sex tape'],
+  ['Dating', 'Sugar daddy'],
+  ['Dating', 'Booty call'],
+  ['Dating', 'Friends with benefits'],
+  ['Dating', 'Cheating'],
+  ['Thing', 'OnlyFans'],
+  ['Thing', 'Nudes'],
+  ['Thing', 'Vibrator'],
+  ['Night out', 'Throwing up'],
+  ['Night out', 'Getting arrested'],
+  ['Night out', 'Blackout'],
+];
+
+// ---------- Room stats: everyone answers a number about themselves, the room guesses the total ----------
+
+const roomStatsMild: string[] = [
+  'How many countries have you been to?',
+  'How many unread messages do you have right now?',
+  'How many hours did you sleep last night?',
+  'How many times have you been to IKEA this year?',
+  'How many apps on your phone have you never opened?',
+  'How many times did you hit snooze this morning?',
+  'How many group chats are you in?',
+  'How many pairs of shoes do you own?',
+  'How many times have you cried this year?',
+  'How many people have you blocked on social media?',
+];
+
+const roomStatsSpicy: string[] = [
+  'How many exes do you have?',
+  'How many dating apps have you used?',
+  'How many people have you ghosted?',
+  'How many times have you thrown up from drinking?',
+  'How many people in this room have you kissed?',
+  'How many times have you been kicked out of somewhere?',
+  'How many drinks did you have before this game?',
+  'How many first dates have you been on this year?',
+  'How many times have you drunk-texted an ex?',
+  'How many hours have you spent stalking someone online this month?',
+  'How many times have you said "never again" about drinking?',
+  'How many people have you lied to today?',
+];
+
+const roomStatsUnhinged: string[] = [
+  'What’s your body count?',
+  'How many one night stands have you had?',
+  'How many people in this room would you hook up with?',
+  'How many people have you slept with that nobody here knows about?',
+  'How many times have you hooked up in a car?',
+  'How many nudes have you sent this year?',
+  'How many people have you cheated on?',
+  'How many times have you woken up not knowing where you were?',
+  'How many people in this room have you talked shit about this week?',
+  'How many times have you faked being sick to avoid someone?',
+];
+
+// ---------- Who said it: everyone writes an anonymous answer, the room guesses who wrote one ----------
+
+const whoSaidMild: string[] = [
+  'Your most useless talent?',
+  'A song you secretly love?',
+  'The weirdest thing you’ve eaten?',
+  'Your most irrational fear?',
+  'The worst gift you’ve ever received?',
+  'Something you’re weirdly proud of?',
+  'Your most embarrassing childhood memory?',
+  'The last thing you googled?',
+  'A hill you’re willing to die on?',
+  'Your worst haircut ever?',
+];
+
+const whoSaidSpicy: string[] = [
+  'The worst thing you’ve done on a night out?',
+  'Your most embarrassing drunk text?',
+  'Your worst date, in one sentence?',
+  'Your biggest red flag?',
+  'The pettiest thing you’ve ever done?',
+  'Something you’ve never told this group?',
+  'Your most toxic trait?',
+  'A lie you told to get out of plans?',
+  'The worst pickup line you’ve used?',
+  'Your celebrity hall pass?',
+  'The most money you’ve wasted on a night out, and on what?',
+  'The weirdest place you’ve woken up?',
+];
+
+const whoSaidUnhinged: string[] = [
+  'Your weirdest turn-on?',
+  'The worst sex you’ve had, in five words?',
+  'The most embarrassing thing that happened during a hookup?',
+  'Who in this room would you hook up with, and why?',
+  'Your most scandalous secret?',
+  'The worst thing in your search history?',
+  'Something you did that you’d never want your parents to know?',
+  'Your biggest regret from a night out?',
+  'The craziest place you’ve hooked up?',
+  'A fantasy you’ve never said out loud?',
+];
+
+const imp = (list: [string, string][], prefix: string, spice: Spice): Question[] =>
+  list.map(([prompt, word], i) => ({ id: `${prefix}${i + 1}`, type: 'imposter', prompt, word, spice }));
+
 export const QUESTIONS: Question[] = [
   ...est(estimate, 'e', 1),
   ...say(mostLikely, 'mostLikely', 'm', 1),
@@ -333,4 +496,13 @@ export const QUESTIONS: Question[] = [
   ...est(estimateUnhinged, 'eu', 3),
   ...say(mostLikelyUnhinged, 'mostLikely', 'mu', 3),
   ...say(hotTakeUnhinged, 'hotTake', 'hu', 3),
+  ...imp(imposterMild, 'i', 1),
+  ...imp(imposterSpicy, 'is', 2),
+  ...imp(imposterUnhinged, 'iu', 3),
+  ...say(roomStatsMild, 'roomStats', 'r', 1),
+  ...say(roomStatsSpicy, 'roomStats', 'rs', 2),
+  ...say(roomStatsUnhinged, 'roomStats', 'ru', 3),
+  ...say(whoSaidMild, 'whoSaid', 'w', 1),
+  ...say(whoSaidSpicy, 'whoSaid', 'ws', 2),
+  ...say(whoSaidUnhinged, 'whoSaid', 'wu', 3),
 ];

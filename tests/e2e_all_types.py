@@ -20,6 +20,8 @@ with sync_playwright() as pw:
     host.locator("details.settings > summary").click()
     host.get_by_role("radio", name="Blitz").click()
     host.get_by_role("radio", name="Spicy").click()
+    host.get_by_role("switch", name=re.compile("^Room stats")).click()
+    host.get_by_role("switch", name=re.compile("^Who said it")).click()
     host.get_by_role("button", name="Start game").click()
     seen = set()
     everyone = [host] + ps

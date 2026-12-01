@@ -133,3 +133,13 @@ details.settings > summary::-webkit-details-marker { display: none; }
 details.settings > summary::after { content: '▾'; color: var(--muted); font-size: 18px; }
 details.settings[open] > summary::after { content: '▴'; }
 details.settings[open] > summary { margin-bottom: 16px; }
+
+/* ---- Phase 2 ---- */
+.rolecard { background: var(--bg); border: 2px dashed var(--panel-2); padding: 22px 16px; font-weight: 400; }
+.rolecard.open { border-style: solid; border-color: var(--accent); }
+.role-title { display: block; font-size: 20px; font-weight: 800; }
+.role-word { display: block; font-size: 38px; font-weight: 800; color: var(--accent); margin: 6px 0; }
+.quote { margin: 8px 0 12px; padding: 14px 16px; border-left: 4px solid var(--accent); background: var(--bg); border-radius: 8px; font-size: 21px; font-weight: 700; overflow-wrap: anywhere; }
+details.others { margin: 6px 0 10px; }
+details.others summary { cursor: pointer; }
+details.others li { justify-content: flex-start; overflow-wrap: anywhere; }
