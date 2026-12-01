@@ -25,7 +25,9 @@ export default function GamePage() {
     return (
       <main>
         <h1>Invalid code</h1>
-        <Link className="btn" href="/">Back</Link>
+        <Link className="btn" href="/">
+          Back
+        </Link>
       </main>
     );
   }
@@ -41,7 +43,9 @@ export default function GamePage() {
       <main>
         <h1>Join {code}</h1>
         <div className="card stack">
-          <label className="muted small" htmlFor="name">Your name</label>
+          <label className="muted small" htmlFor="name">
+            Your name
+          </label>
           <input
             id="name"
             autoFocus

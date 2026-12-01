@@ -82,7 +82,8 @@ export function useGame(code: string) {
         const cur = stateRef.current;
         if (!cur || cur.hostId !== me || typeof from !== 'string' || !a || typeof a.t !== 'string') return;
         const next = reduce(cur, a, from, Date.now(), presentRef.current);
-        if (next === cur) broadcast(); // e.g. a join retry: just resend the state
+        if (next === cur)
+          broadcast(); // e.g. a join retry: just resend the state
         else commit(next);
       } else if (event === 'hello') {
         if (isHostNow()) broadcast();
@@ -166,6 +167,8 @@ export function useGame(code: string) {
     [me, commit],
   );
 
+  const clock = useCallback(() => Date.now() + offsetRef.current, []);
+
   const becomeHost = useCallback(() => {
     const cur = stateRef.current;
     if (cur) commit(takeOver(cur, me));
@@ -181,6 +184,8 @@ export function useGame(code: string) {
     hostAway: hostAwaySince !== null && now - hostAwaySince > HOST_AWAY_MS,
     /** Host clock "now" – use for countdowns. */
     hostNow: now + offsetRef.current,
+    /** Host clock at this instant (for lock-in times). */
+    clock,
     dispatch,
     becomeHost,
     online: hasSupabase,

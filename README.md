@@ -15,6 +15,15 @@ Ad-free party drinking game for you and your friends. One person hosts, everyone
 - Players are identified by a random id in localStorage, so reloading or reopening the link
   keeps your sips.
 
+## Settings (host, in the lobby)
+
+- **Spice:** Mild / Spicy / Unhinged. A level draws from itself and the one below, leaning to the chosen one.
+- **Pace:** Blitz (5 s tap / 9 s type), Fast (8 / 12, default), Chill (15 / 19).
+- **Rules:** slowpoke tax (last to lock in drinks 1), interest (sit on sips for 3 min: +1, then +1 every 2 min,
+  capped at 25), auto next round. Owe 8+ and the **Debt Collector** gives you 20 s to drink half, or a late fee of 2.
+- **Sound:** only the phone with sound on plays it (normally the host, on a speaker). Effects only, or effects + a beat
+  that speeds up as time runs out. Everything is synthesised with Web Audio (`lib/sound.ts`), no audio files.
+
 ## Round types
 
 | Type | Who drinks |
@@ -26,7 +35,7 @@ Ad-free party drinking game for you and your friends. One person hosts, everyone
 Not answering in time costs 1 sip. Sips go into your **sip account**; tap *Drink* when you've
 actually drunk them.
 
-Questions live in `lib/questions.ts` – add your own there.
+Questions live in `lib/questions.ts` (each has a spice level), result lines in `lib/lines.ts`.
 
 ## Dev
 

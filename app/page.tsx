@@ -47,7 +47,9 @@ export default function Home() {
       )}
 
       <div className="card stack">
-        <label className="muted small" htmlFor="name">Your name</label>
+        <label className="muted small" htmlFor="name">
+          Your name
+        </label>
         <input
           id="name"
           autoComplete="nickname"

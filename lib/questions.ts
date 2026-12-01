@@ -1,8 +1,10 @@
 // Question pack. Add your own here – ids just need to be unique.
 // estimate: numeric `answer` (+ optional unit shown after the reveal)
 // mostLikely / hotTake: just a prompt
+// spice: 1 = Mild, 2 = Spicy, 3 = Unhinged. A game set to level L draws from L and L-1.
 
 export type RoundType = 'estimate' | 'mostLikely' | 'hotTake';
+export type Spice = 1 | 2 | 3;
 
 export interface Question {
   id: string;
@@ -10,7 +12,10 @@ export interface Question {
   prompt: string;
   answer?: number;
   unit?: string;
+  spice: Spice;
 }
+
+// ---------- Mild (the original pack) ----------
 
 const estimate: [string, number, string?][] = [
   ['How tall is the Eiffel Tower, including antennas?', 330, 'm'],
@@ -161,8 +166,171 @@ const hotTake: string[] = [
   'Rewatching a show is better than starting a new one.',
 ];
 
+// ---------- Spicy ----------
+
+const estimateSpicy: [string, number, string?][] = [
+  ['How many herbs, roots and fruits go into Jägermeister?', 56],
+  ['What proof is the strongest Everclear?', 190, 'proof'],
+  ['How many years did alcohol prohibition last in the USA?', 13, 'years'],
+  ['In what year did Nevada legalise gambling?', 1931],
+  ['In what year did Tinder launch?', 2012],
+  ['How many times was Elizabeth Taylor married?', 8],
+  ['How old was Mick Jagger when his eighth child was born?', 73, 'years'],
+  ['How tall is Danny DeVito, in cm?', 147, 'cm'],
+  ['How many grams of alcohol are in one Swedish "standardglas"?', 12, 'g'],
+  ['How many days did Kim Kardashian’s marriage to Kris Humphries last?', 72, 'days'],
+  ['How many hours did Britney Spears’ first marriage last?', 55, 'hours'],
+  ['How many times was Larry King married?', 8],
+  ['How many hours does the world record for the longest kiss last (rounded down)?', 58, 'hours'],
+  ['In what year did Snapchat launch?', 2011],
+  ['How old was the oldest person ever recorded?', 122, 'years'],
+];
+
+const mostLikelySpicy: string[] = [
+  'Who is most likely to text their ex "hey stranger" tonight?',
+  'Who is most likely to get kicked out of a club tonight?',
+  'Who is most likely to hook up with someone in this group?',
+  'Who is most likely to lie about their body count?',
+  'Who is most likely to get dumped over text?',
+  'Who is most likely to be the toxic one in a relationship?',
+  'Who is most likely to throw up first tonight?',
+  'Who is most likely to end up with a sugar daddy or sugar mommy?',
+  'Who is most likely to slide into a celebrity’s DMs?',
+  'Who is most likely to drunk-call their mum tonight?',
+  'Who is most likely to get catfished?',
+  'Who is most likely to still stalk their ex’s new partner?',
+  'Who is most likely to have a crush on someone in this room?',
+  'Who is most likely to wake up next to a stranger?',
+  'Who is most likely to start drama in the group chat?',
+  'Who is most likely to lose their dignity before midnight?',
+  'Who is most likely to ask you to pay them back for one beer?',
+  'Who is most likely to have a dating app open right now?',
+  'Who is most likely to get with someone’s ex?',
+  'Who is most likely to send a nude to the wrong person?',
+  'Who is most likely to get arrested abroad?',
+  'Who is most likely to marry for money?',
+  'Who is most likely to have the worst search history?',
+  'Who is most likely to cry in an Uber tonight?',
+  'Who is most likely to say "I love you" first and regret it?',
+  'Who is most likely to fake an emergency to escape a bad date?',
+  'Who is most likely to tattoo a partner’s name on themselves?',
+  'Who is most likely to get back with their ex this year?',
+  'Who is most likely to ghost this group chat for a month?',
+  'Who is most likely to have a secret second Instagram?',
+];
+
+const hotTakeSpicy: string[] = [
+  'Asking someone their body count is a red flag.',
+  'It’s fine to hook up with a friend’s ex after a year.',
+  'Splitting the bill on a first date is fine.',
+  'Cheating in a dream counts.',
+  'Ghosting is more polite than a breakup text.',
+  'Getting back with an ex is always a mistake.',
+  'Going through your partner’s phone is okay if you’re suspicious.',
+  'Being friends with all your exes is a red flag.',
+  'Sleeping together on the first date is fine.',
+  'Dating apps are for hookups, period.',
+  'Your friends hating your partner is a dealbreaker.',
+  'You can be in love with two people at once.',
+  'Talking about your ex on a date is an instant fail.',
+  'Throwing up at a party means you lose all respect.',
+  'Flirting while taken is harmless.',
+  'Lying about your height on a dating app is fine.',
+  'The pre-game is better than the actual party.',
+  'A threesome would ruin any relationship.',
+  'Watching porn in a relationship is cheating.',
+  'Sexting your ex while you’re single is fine.',
+  'Matching with a friend on a dating app is weird.',
+  'Hooking up with a coworker is worth the risk.',
+  'Your partner’s best friend being hot is a problem.',
+  'Getting married before 30 is too early.',
+  'Breaking up over text is acceptable.',
+];
+
+// ---------- Unhinged ----------
+
+const estimateUnhinged: [string, number, string?][] = [
+  ['In what year was the first issue of Playboy published?', 1953],
+  ['In what year was Viagra approved in the USA?', 1998],
+  ['How old was Hugh Hefner when he died?', 91, 'years'],
+  ['In what year did Pornhub launch?', 2007],
+  ['In what year was OnlyFans founded?', 2016],
+];
+
+const mostLikelyUnhinged: string[] = [
+  'Who here has the most embarrassing search history?',
+  'Who here has the lowest standards in partners?',
+  'Who here is most likely to have hooked up in a public bathroom?',
+  'Who here would sell out the whole group for 10,000 euros?',
+  'Who here peaked in high school?',
+  'Who here would you least trust alone with your partner?',
+  'Who here has the biggest ego for the least reason?',
+  'Who here would survive the longest in prison?',
+  'Who here has the most unhinged notes app?',
+  'Who here has a kink they would never admit to?',
+  'Who here would be the worst parent?',
+  'Who here gives the worst advice with the most confidence?',
+  'Who here would you never lend money to?',
+  'Who here is the most annoying drunk to babysit?',
+  'Who here has said "never drinking again" the most times?',
+  'Who here is the group’s biggest red flag?',
+  'Who here would get cancelled first if they were famous?',
+  'Who here is the worst at keeping secrets?',
+  'Who here would cheat at this game if they could?',
+  'Who here has the most chaotic sex life?',
+  'Who here is the worst kisser? Guess if you have to.',
+  'Who here would make the most money on OnlyFans?',
+  'Who here has the shittiest taste in music?',
+  'Who here is most likely to sleep with their boss?',
+  'Who here would die first in a horror movie, and deserve it?',
+  'Who here is secretly the biggest pervert?',
+  'Who here has fucked up the worst on a night out?',
+  'Who here would be the most insufferable if they got rich?',
+  'Who here talks the most shit behind people’s backs?',
+  'Who here would you call to help hide a body?',
+];
+
+const hotTakeUnhinged: string[] = [
+  'Everyone in this room has lied in this game already.',
+  'Someone in this room secretly has a thing for someone else here.',
+  'Cheating is forgivable once.',
+  'The friend who never drinks is the most suspicious.',
+  'Exes should be allowed at your wedding.',
+  'You should know your partner’s body count.',
+  'Open relationships actually work.',
+  'A "u up?" text after 2 am is self-respect leaving the body.',
+  'Kissing a friend while drunk doesn’t count.',
+  'Reading your partner’s messages while they sleep is fine.',
+  'The host of this game is the worst person here.',
+  'Everyone looks better after three drinks.',
+  'Sex on the first date kills the relationship.',
+  'Morning sex beats night sex.',
+  'Most people in this room are bad in bed.',
+  'Sleeping with your best friend’s sibling is fair game.',
+  'Your body count should stay a secret forever.',
+  'Nudes are a normal part of dating now.',
+  'Getting with someone in this room would be a mistake.',
+  'Everyone has a type, and yours is a red flag.',
+  'Staying with someone just because the sex is great is valid.',
+  'A one night stand is better than a bad date.',
+  'This group would not survive a week of living together.',
+  'Drunk words are sober thoughts.',
+  'Someone here should not be allowed near alcohol.',
+];
+
+const est = (list: [string, number, string?][], prefix: string, spice: Spice): Question[] =>
+  list.map(([prompt, answer, unit], i) => ({ id: `${prefix}${i + 1}`, type: 'estimate', prompt, answer, unit, spice }));
+const say = (list: string[], type: RoundType, prefix: string, spice: Spice): Question[] =>
+  list.map((prompt, i) => ({ id: `${prefix}${i + 1}`, type, prompt, spice }));
+
 export const QUESTIONS: Question[] = [
-  ...estimate.map(([prompt, answer, unit], i) => ({ id: `e${i + 1}`, type: 'estimate' as const, prompt, answer, unit })),
-  ...mostLikely.map((prompt, i) => ({ id: `m${i + 1}`, type: 'mostLikely' as const, prompt })),
-  ...hotTake.map((prompt, i) => ({ id: `h${i + 1}`, type: 'hotTake' as const, prompt })),
+  ...est(estimate, 'e', 1),
+  ...say(mostLikely, 'mostLikely', 'm', 1),
+  ...say(hotTake, 'hotTake', 'h', 1),
+  ...est(estimateSpicy, 'es', 2),
+  ...say(mostLikelySpicy, 'mostLikely', 'ms', 2),
+  ...say(hotTakeSpicy, 'hotTake', 'hs', 2),
+  ...est(estimateUnhinged, 'eu', 3),
+  ...say(mostLikelyUnhinged, 'mostLikely', 'mu', 3),
+  ...say(hotTakeUnhinged, 'hotTake', 'hu', 3),
 ];
